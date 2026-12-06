@@ -486,3 +486,117 @@ def test_generate_po_without_conflict_support():
     buf = BytesIO()
     pofile.write_po(buf, catalog)
     assert 'msgstr "Hallo"' in buf.getvalue().decode()
+
+
+def test_wrap_msgstr_accounting_for_keyword_width():
+    msgstr = (
+        'Lorem Ipsum is simply dummy text of the printing and typesetting '
+        'industry. Lorem Ipsum has been the industrystandard'
+    )
+    catalog = Catalog()
+    catalog.add('Lorem Ipsum is', msgstr)
+
+    # len('msgstr "..."') == 125 > 120, while len('"..."') == 118 <= 120
+    buf = BytesIO()
+    pofile.write_po(buf, catalog, omit_header=True, width=120)
+    output = buf.getvalue().decode('utf-8')
+    assert output.strip() == (
+        'msgid "Lorem Ipsum is"\n'
+        'msgstr ""\n'
+        f'"{msgstr}"'
+    )
+    assert all(len(line) <= 120 for line in output.splitlines())
+
+    # Already-wrapped PO input must stay wrapped across read_po -> write_po round-trips
+    reparsed = pofile.read_po(StringIO(output))
+    buf2 = BytesIO()
+    pofile.write_po(buf2, reparsed, omit_header=True, width=120)
+    assert buf2.getvalue().decode('utf-8') == output
+
+    # Boundary: width=124 wraps, width=125 keeps a single line
+    buf_124 = BytesIO()
+    pofile.write_po(buf_124, catalog, omit_header=True, width=124)
+    assert buf_124.getvalue().decode('utf-8').strip() == (
+        'msgid "Lorem Ipsum is"\n'
+        'msgstr ""\n'
+        f'"{msgstr}"'
+    )
+
+    buf_125 = BytesIO()
+    pofile.write_po(buf_125, catalog, omit_header=True, width=125)
+    assert buf_125.getvalue().decode('utf-8').strip() == (
+        'msgid "Lorem Ipsum is"\n'
+        f'msgstr "{msgstr}"'
+    )
+
+    # Wrapping disabled keeps a single line
+    for disabled_width in (None, 0):
+        buf_nowrap = BytesIO()
+        pofile.write_po(buf_nowrap, catalog, omit_header=True, width=disabled_width)
+        assert buf_nowrap.getvalue().decode('utf-8').strip() == (
+            'msgid "Lorem Ipsum is"\n'
+            f'msgstr "{msgstr}"'
+        )
+
+
+def test_wrap_plural_and_context_keywords_within_width():
+    width = 30
+    catalog = Catalog(locale='en')
+    catalog.add(
+        ('singular id that fits in 30', 'plural id fits in 30'),
+        ('singular trans fits 30', 'plural trans fits 30'),
+        context='context value that fits 30',
+    )
+
+    buf = BytesIO()
+    pofile.write_po(buf, catalog, omit_header=True, width=width)
+    output = buf.getvalue().decode('utf-8')
+    assert output.strip() == (
+        'msgctxt ""\n'
+        '"context value that fits 30"\n'
+        'msgid ""\n'
+        '"singular id that fits in 30"\n'
+        'msgid_plural ""\n'
+        '"plural id fits in 30"\n'
+        'msgstr[0] ""\n'
+        '"singular trans fits 30"\n'
+        'msgstr[1] ""\n'
+        '"plural trans fits 30"'
+    )
+    assert all(len(line) <= width for line in output.splitlines())
+
+    reparsed = pofile.read_po(StringIO(output))
+    msg = reparsed.get(
+        ('singular id that fits in 30', 'plural id fits in 30'),
+        context='context value that fits 30',
+    )
+    assert msg is not None
+    assert msg.string == ('singular trans fits 30', 'plural trans fits 30')
+
+
+def test_wrap_obsolete_keyword_within_width():
+    catalog = Catalog()
+    obsolete_str = 'obsolete translation text'  # len('#~ "..."') == 30, len('#~ msgstr "..."') == 37
+    catalog.obsolete['old'] = Message('old', obsolete_str)
+
+    buf = BytesIO()
+    pofile.write_po(buf, catalog, omit_header=True, width=32)
+    output = buf.getvalue().decode('utf-8')
+    assert output.strip() == (
+        '#~ msgid "old"\n'
+        '#~ msgstr ""\n'
+        f'#~ "{obsolete_str}"'
+    )
+    assert all(len(line) <= 32 for line in output.splitlines())
+
+    reparsed = pofile.read_po(StringIO(output))
+    assert reparsed.obsolete['old'].string == obsolete_str
+
+
+def test_wrap_does_not_split_empty_or_tiny_width():
+    catalog = Catalog()
+    catalog.add('a', '')
+
+    buf = BytesIO()
+    pofile.write_po(buf, catalog, omit_header=True, width=5)
+    assert buf.getvalue().decode('utf-8').strip() == 'msgid "a"\nmsgstr ""'

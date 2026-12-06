@@ -664,39 +664,54 @@ def generate_po(
             parts.append(string)
         return '\n'.join(parts)
 
+    def _format_field(keyword: str, string: str, prefix: str = '') -> str:
+        field_prefix = f"{prefix}{keyword} "
+        normalized = normalize(string, prefix=prefix, width=width)
+        if (
+            width
+            and width > 0
+            and string
+            and '\n' not in normalized
+            and len(field_prefix) + len(normalized) > width
+            and len(prefix) + len(normalized) <= width
+            and len(field_prefix) + 2 <= width
+        ):
+            return f'{field_prefix}""\n{prefix}{normalized}\n'
+        return f"{field_prefix}{normalized}\n"
+
     def _format_conflict(message, conflicts: list[ConflictInfo], prefix=''):
         if message.context:
-            yield f"{prefix}msgctxt {normalize(message.context, prefix=prefix, width=width)}\n"
+            yield _format_field('msgctxt', message.context, prefix=prefix)
 
         if isinstance(message.id, (list, tuple)):
-            yield f"{prefix}msgid {normalize(message.id[0], prefix=prefix, width=width)}\n"
-            yield f"{prefix}msgid_plural {normalize(message.id[1], prefix=prefix, width=width)}\n"
+            yield _format_field('msgid', message.id[0], prefix=prefix)
+            yield _format_field('msgid_plural', message.id[1], prefix=prefix)
             for idx in range(catalog.num_plurals):
                 string = _get_conflict_string(conflicts, plural_index=idx)
-                yield f"{prefix}msgstr[{idx:d}] {normalize(string, prefix=prefix, width=width)}\n"
+                yield _format_field(f'msgstr[{idx:d}]', string, prefix=prefix)
         else:
-            yield f"{prefix}msgid {normalize(message.id, prefix=prefix, width=width)}\n"
+            yield _format_field('msgid', message.id, prefix=prefix)
             string = _get_conflict_string(conflicts)
-            yield f"{prefix}msgstr {normalize(string, prefix=prefix, width=width)}\n"
+            yield _format_field('msgstr', string, prefix=prefix)
 
     def _format_message(message, prefix=''):
         if isinstance(message.id, (list, tuple)):
             if message.context:
-                yield f"{prefix}msgctxt {normalize(message.context, prefix=prefix, width=width)}\n"
-            yield f"{prefix}msgid {normalize(message.id[0], prefix=prefix, width=width)}\n"
-            yield f"{prefix}msgid_plural {normalize(message.id[1], prefix=prefix, width=width)}\n"
+                yield _format_field('msgctxt', message.context, prefix=prefix)
+            yield _format_field('msgid', message.id[0], prefix=prefix)
+            yield _format_field('msgid_plural', message.id[1], prefix=prefix)
 
             for idx in range(catalog.num_plurals):
                 try:
                     string = message.string[idx]
                 except IndexError:
                     string = ''
-                yield f"{prefix}msgstr[{idx:d}] {normalize(string, prefix=prefix, width=width)}\n"
+                yield _format_field(f'msgstr[{idx:d}]', string, prefix=prefix)
         else:
             if message.context:
-                yield f"{prefix}msgctxt {normalize(message.context, prefix=prefix, width=width)}\n"
-            yield f"{prefix}msgid {normalize(message.id, prefix=prefix, width=width)}\n"
-            yield f"{prefix}msgstr {normalize(message.string or '', prefix=prefix, width=width)}\n"
+                yield _format_field('msgctxt', message.context, prefix=prefix)
+            yield _format_field('msgid', message.id, prefix=prefix)
+            yield _format_field('msgstr', message.string or '', prefix=prefix)
 
     for message in _sort_messages(catalog, sort_by=sort_by):
         if not message.id:  # This is the header "message"
