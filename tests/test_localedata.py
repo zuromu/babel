@@ -84,6 +84,31 @@ def test_load():
     assert localedata.load('en_US') is localedata.load('en_US')
 
 
+def test_load_unmerged_does_not_poison_cache():
+    """
+    An unmerged load must not populate the shared cache, and it must not be
+    served from it either, so that later merged loads (and Locale) stay complete.
+
+    Regression test for https://github.com/python-babel/babel/issues/1599
+    """
+    localedata.clear_caches()
+    try:
+        unmerged = localedata.load('en_US', merge_inherited=False)
+        assert unmerged['languages'].get('sv') is None  # inherited from en/root
+
+        merged = localedata.load('en_US')
+        assert merged is not unmerged
+        assert merged['languages']['sv'] == 'Swedish'
+        assert Locale.parse('en_US').display_name
+
+        # A merged cache entry must not be served for an unmerged request either.
+        unmerged_again = localedata.load('en_US', merge_inherited=False)
+        assert unmerged_again is not merged
+        assert unmerged_again['languages'].get('sv') is None
+    finally:
+        localedata.clear_caches()
+
+
 def _calendar_snapshot(name):
     locale = Locale.parse(name)
     return {

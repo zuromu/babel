@@ -147,7 +147,9 @@ def load(name: os.PathLike[str] | str, merge_inherited: bool = True) -> dict[str
     name = os.path.basename(name)
     _cache_lock.acquire()
     try:
-        data = _cache.get(name)
+        # Only merged data may live in the cache shared by every caller;
+        # an unmerged load must neither read nor write it.
+        data = _cache.get(name) if merge_inherited else None
         if not data:
             # Load inherited data
             if name == 'root' or not merge_inherited:
@@ -169,7 +171,8 @@ def load(name: os.PathLike[str] | str, merge_inherited: bool = True) -> dict[str
                     merge(data, pickle.load(fileobj))
                 else:
                     data = pickle.load(fileobj)
-            _cache[name] = data
+            if merge_inherited:
+                _cache[name] = data
         return data
     finally:
         _cache_lock.release()
